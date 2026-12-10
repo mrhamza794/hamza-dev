@@ -32,16 +32,21 @@ const OsmSearchJobSchema = new mongoose.Schema(
     tileIndex: { type: Number, default: 0 },
     filterIndex: { type: Number, default: 0 },
     chunkSize: { type: Number, default: 2 },
+    chunkAttempts: { type: Number, default: 0 },
     totalSteps: { type: Number, default: 0 },
     completedSteps: { type: Number, default: 0 },
     rawCount: { type: Number, default: 0 },
     matchedCount: { type: Number, default: 0 },
+    skippedChunks: { type: Number, default: 0 },
+    lastError: { type: String, default: null },
     error: { type: String, default: null },
     searchArea: {
       kmLat: Number,
       kmLon: Number,
       tileCount: Number,
       expandedFromPoint: Boolean,
+      expandedToDistrict: Boolean,
+      districtLabel: String,
     },
   },
   { timestamps: true }
@@ -49,5 +54,13 @@ const OsmSearchJobSchema = new mongoose.Schema(
 
 OsmSearchJobSchema.index({ status: 1, createdAt: -1 });
 
-export default mongoose.models.OsmSearchJob ||
-  mongoose.model("OsmSearchJob", OsmSearchJobSchema);
+// Next.js HMR can keep a stale compiled model that drops newly added fields.
+const MODEL = "OsmSearchJob";
+if (mongoose.models[MODEL]) {
+  delete mongoose.models[MODEL];
+  if (mongoose.connection?.models?.[MODEL]) {
+    delete mongoose.connection.models[MODEL];
+  }
+}
+
+export default mongoose.model(MODEL, OsmSearchJobSchema);

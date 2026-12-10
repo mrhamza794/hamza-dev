@@ -1,17 +1,22 @@
 import https from "node:https";
 import { getOsmUserAgent } from "@/lib/osm/userAgent";
 import { getBboxTiles } from "@/lib/osm/bbox";
+import { EMAIL_SCAN_KEY } from "@/lib/osm/businessTypes";
 
+/**
+ * Public Overpass mirrors. Main FOSSGIS instance is most complete for Pakistan;
+ * others are fallbacks when it is busy.
+ */
 const OVERPASS_URLS = [
-  "https://lz4.overpass-api.de/api/interpreter",
   "https://overpass-api.de/api/interpreter",
+  "https://lz4.overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
 ];
 
-const CHUNK_DELAY_MS = 400;
-const MAX_RETRIES = 2;
-const QUERY_TIMEOUT_SEC = 20;
-const REQUEST_TIMEOUT_MS = 25_000;
-const WILDCARD_REQUEST_TIMEOUT_MS = 28_000;
+const CHUNK_DELAY_MS = 500;
+const MAX_RETRIES = 5;
+const QUERY_TIMEOUT_SEC = 60;
+const REQUEST_TIMEOUT_MS = 80_000;
 
 function tagSelector(key, value) {
   if (value === null || value === undefined) {
@@ -21,7 +26,10 @@ function tagSelector(key, value) {
 }
 
 function buildFilterClause(filters) {
-  return filters.map(({ key, value }) => tagSelector(key, value)).join("");
+  return filters
+    .filter((f) => f.key !== EMAIL_SCAN_KEY)
+    .map(({ key, value }) => tagSelector(key, value))
+    .join("");
 }
 
 function bboxClause(bbox) {
@@ -29,26 +37,32 @@ function bboxClause(bbox) {
   return `(${south},${west},${north},${east})`;
 }
 
-function isWildcardFilterSet(filterSets) {
-  return filterSets.some((filters) =>
-    filters.some((f) => f.value === null || f.value === undefined)
-  );
+function isEmailScan(filters) {
+  return Array.isArray(filters) && filters.some((f) => f.key === EMAIL_SCAN_KEY);
 }
 
-function buildQuery(bbox, filterSets) {
+/**
+ * Lead search only needs POIs with an email on OSM.
+ * Prefer nodes — ways/relations with email are rare and slower.
+ */
+function buildQuery(bbox, filterSets, { requireEmail = true, includeWays = false } = {}) {
   const area = bboxClause(bbox);
-  const queryTimeout = isWildcardFilterSet(filterSets) ? 25 : QUERY_TIMEOUT_SEC;
+  const emailKeys = requireEmail ? ["email", "contact:email"] : [null];
+  const geoms = includeWays ? ["node", "way"] : ["node"];
+
   const lines = filterSets.flatMap((filters) => {
-    const tagClause = buildFilterClause(filters);
-    return [
-      `  node${tagClause}${area};`,
-      `  way${tagClause}${area};`,
-      `  relation${tagClause}${area};`,
-    ];
+    const emailOnly = isEmailScan(filters);
+    const tagClause = emailOnly ? "" : buildFilterClause(filters);
+
+    return emailKeys.flatMap((emailKey) => {
+      const emailClause = emailKey ? `["${emailKey}"]` : "";
+      if (!tagClause && !emailClause) return [];
+      return geoms.map((geom) => `  ${geom}${tagClause}${emailClause}${area};`);
+    });
   });
 
   return `
-[out:json][timeout:${queryTimeout}];
+[out:json][timeout:${QUERY_TIMEOUT_SEC}];
 (
 ${lines.join("\n")}
 );
@@ -69,8 +83,21 @@ function isRetryableError(err) {
     msg.includes("econnreset") ||
     msg.includes("econnrefused") ||
     msg.includes("socket") ||
-    msg.includes("network")
+    msg.includes("network") ||
+    msg.includes("overpass error 429") ||
+    msg.includes("overpass error 502") ||
+    msg.includes("overpass error 503") ||
+    msg.includes("overpass error 504") ||
+    msg.includes("invalid response") ||
+    msg.includes("at capacity") ||
+    msg.includes("busy") ||
+    msg.includes("runtime error")
   );
+}
+
+function isPermanentBan(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return msg.includes("permanently banned");
 }
 
 function postOverpass(url, body, requestTimeoutMs = REQUEST_TIMEOUT_MS) {
@@ -88,7 +115,7 @@ function postOverpass(url, body, requestTimeoutMs = REQUEST_TIMEOUT_MS) {
           "Content-Type": "application/x-www-form-urlencoded",
           "Content-Length": Buffer.byteLength(payload),
           "User-Agent": getOsmUserAgent(),
-          Accept: "*/*",
+          Accept: "application/json",
         },
       },
       (res) => {
@@ -97,13 +124,13 @@ function postOverpass(url, body, requestTimeoutMs = REQUEST_TIMEOUT_MS) {
           text += chunk;
         });
         res.on("end", () => {
-          resolve({ status: res.statusCode || 0, text });
+          resolve({ status: res.statusCode || 0, text, host: parsed.hostname });
         });
       }
     );
 
     req.setTimeout(requestTimeoutMs, () => {
-      req.destroy(new Error("Overpass request timed out"));
+      req.destroy(new Error(`Overpass request timed out (${parsed.hostname})`));
     });
 
     req.on("error", reject);
@@ -112,48 +139,84 @@ function postOverpass(url, body, requestTimeoutMs = REQUEST_TIMEOUT_MS) {
   });
 }
 
-async function runOverpassQuery(query, attempt = 0, requestTimeoutMs = REQUEST_TIMEOUT_MS) {
+function parseOverpassBody(text, host) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) {
+    throw new Error(`Overpass returned an empty response (${host}).`);
+  }
+
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+    const lower = trimmed.toLowerCase();
+    if (lower.includes("at capacity") || lower.includes("502") || lower.includes("504")) {
+      throw new Error(`Overpass is at capacity (${host}).`);
+    }
+    if (lower.includes("runtime error") || lower.includes("no such file")) {
+      throw new Error(`Overpass mirror is down (${host}).`);
+    }
+    throw new Error(`Overpass returned an invalid response (${host}).`);
+  }
+
+  let data;
+  try {
+    data = JSON.parse(trimmed);
+  } catch {
+    throw new Error(`Overpass returned an invalid response (${host}).`);
+  }
+
+  if (data?.error) {
+    const msg = String(data.error);
+    if (msg.toLowerCase().includes("banned")) {
+      throw new Error(`Overpass permanently banned this User-Agent (${host}). Update OSM contact email / UA.`);
+    }
+    throw new Error(`Overpass error: ${msg.slice(0, 180)}`);
+  }
+
+  // remark can be a string or array of runtime warnings
+  const remark = data?.remark;
+  if (typeof remark === "string" && /error/i.test(remark)) {
+    throw new Error(`Overpass runtime error (${host}): ${remark.slice(0, 160)}`);
+  }
+
+  return Array.isArray(data.elements) ? data.elements : [];
+}
+
+async function runOverpassQuery(query, attempt = 0) {
   const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
 
   try {
-    const { status, text } = await postOverpass(url, query, requestTimeoutMs);
+    const { status, text, host } = await postOverpass(url, query, REQUEST_TIMEOUT_MS);
 
     if (status < 200 || status >= 300) {
-      const retryable = status === 429 || status === 502 || status === 504;
+      const retryable = status === 429 || status === 502 || status === 503 || status === 504 || status === 406;
       if (retryable && attempt < MAX_RETRIES) {
         await sleep(1500 * (attempt + 1));
-        return runOverpassQuery(query, attempt + 1, requestTimeoutMs);
+        return runOverpassQuery(query, attempt + 1);
       }
-      throw new Error(`Overpass error ${status}`);
+      throw new Error(`Overpass error ${status} (${host || "mirror"})`);
     }
 
-    try {
-      const data = JSON.parse(text);
-      return Array.isArray(data.elements) ? data.elements : [];
-    } catch {
-      throw new Error("Overpass returned an invalid response.");
-    }
+    return parseOverpassBody(text, host);
   } catch (err) {
+    if (isPermanentBan(err)) throw err;
     if (attempt < MAX_RETRIES && isRetryableError(err)) {
       await sleep(1500 * (attempt + 1));
-      return runOverpassQuery(query, attempt + 1, requestTimeoutMs);
+      return runOverpassQuery(query, attempt + 1);
     }
     throw err;
   }
 }
 
-/** Query one tile for one or more filter sets */
-export async function queryTileFilterSets(bbox, filterSets) {
+/** Query one tile for one or more filter sets (email-tagged POIs by default) */
+export async function queryTileFilterSets(bbox, filterSets, options = {}) {
   if (!bbox || filterSets.length === 0) return [];
-  const query = buildQuery(bbox, filterSets);
-  const requestTimeoutMs = isWildcardFilterSet(filterSets)
-    ? WILDCARD_REQUEST_TIMEOUT_MS
-    : REQUEST_TIMEOUT_MS;
-  return runOverpassQuery(query, 0, requestTimeoutMs);
+  const requireEmail = options.requireEmail !== false;
+  const includeWays = options.includeWays === true;
+  const query = buildQuery(bbox, filterSets, { requireEmail, includeWays });
+  return runOverpassQuery(query);
 }
 
 /** Query full area synchronously (small areas only) */
-export async function queryPoisInArea({ bbox, filterSets, onProgress }) {
+export async function queryPoisInArea({ bbox, filterSets, onProgress, requireEmail = true }) {
   if (!bbox || filterSets.length === 0) return [];
 
   const tiles = getBboxTiles(bbox);
@@ -165,7 +228,7 @@ export async function queryPoisInArea({ bbox, filterSets, onProgress }) {
     for (let fi = 0; fi < filterSets.length; fi++) {
       const chunk = [filterSets[fi]];
       try {
-        const elements = await queryTileFilterSets(tiles[ti], chunk);
+        const elements = await queryTileFilterSets(tiles[ti], chunk, { requireEmail });
         for (const el of elements) {
           merged.set(`${el.type}-${el.id}`, el);
         }
@@ -194,4 +257,4 @@ export async function queryPoisInArea({ bbox, filterSets, onProgress }) {
   return [...merged.values()];
 }
 
-export { getBboxTiles };
+export { getBboxTiles, buildQuery };

@@ -1,7 +1,32 @@
 import { getOsmUserAgent } from "@/lib/osm/userAgent";
-import { formatSearchArea, getBboxSpans, prepareCityBbox } from "@/lib/osm/bbox";
+import {
+  formatSearchArea,
+  getBboxSpans,
+  MAX_SEARCH_BBOX_SPAN_DEG,
+  prepareCityBbox,
+} from "@/lib/osm/bbox";
 
 const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
+
+/** City/town picks expand to this parent admin unit when available (e.g. Multan → ضلع ملتان) */
+const DISTRICT_ADDRESSTYPES = new Set([
+  "county",
+  "state_district",
+  "district",
+  "municipality",
+]);
+
+const EXPANDABLE_PLACE_TYPES = new Set([
+  "city",
+  "town",
+  "municipality",
+  "village",
+  "borough",
+  "suburb",
+  "city_district",
+  "locality",
+  "hamlet",
+]);
 
 const EXCLUDED_PLACE_TYPES = new Set(["country", "continent", "supername"]);
 
@@ -173,13 +198,106 @@ function dedupePlaces(items) {
   return out;
 }
 
-function mapPlace(item, countryCode) {
+function bboxArea(bbox) {
+  if (!bbox) return 0;
+  const { latSpan, lonSpan } = getBboxSpans(bbox);
+  return Math.max(0, latSpan) * Math.max(0, lonSpan);
+}
+
+function isWithinSearchLimit(bbox) {
+  if (!bbox) return false;
+  const { latSpan, lonSpan } = getBboxSpans(bbox);
+  return latSpan <= MAX_SEARCH_BBOX_SPAN_DEG && lonSpan <= MAX_SEARCH_BBOX_SPAN_DEG;
+}
+
+function shouldExpandToDistrict(item) {
+  const type = String(item.type || "").toLowerCase();
+  const addresstype = String(item.addresstype || "").toLowerCase();
+  if (DISTRICT_ADDRESSTYPES.has(addresstype)) return false;
+  if (addresstype === "state" || type === "state" || type === "region") return false;
+  return EXPANDABLE_PLACE_TYPES.has(type) || CITY_ADDRESSTYPES.has(addresstype);
+}
+
+/**
+ * Resolve parent district/county polygon for a city/town.
+ * Uses address.county first, then Nominatim reverse at district zoom.
+ */
+async function resolveDistrictBoundary(item, cache) {
+  if (!shouldExpandToDistrict(item)) return null;
+
+  const addr = item.address || {};
+  const countyName = addr.county || addr.state_district || addr.district || null;
+  const state = addr.state || addr.region || "";
+  const country = addr.country || "";
+  const countryCode = addr.country_code || "";
+
+  const cacheKey = countyName
+    ? `county:${countyName}|${state}|${countryCode}`.toLowerCase()
+    : `reverse:${Number(item.lat).toFixed(3)},${Number(item.lon).toFixed(3)}`;
+
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
+
+  const lookup = (async () => {
+    // 1) Named county/district from address (works well in PK, etc.)
+    if (countyName) {
+      const q = encodeURIComponent([countyName, state, country].filter(Boolean).join(", "));
+      const cc = countryCode ? `&countrycodes=${encodeURIComponent(countryCode)}` : "";
+      const hits = await nominatimFetch(
+        `/search?q=${q}&format=json&addressdetails=1&extratags=1&limit=6${cc}`
+      );
+      const match = (Array.isArray(hits) ? hits : []).find((hit) => {
+        const at = String(hit.addresstype || "").toLowerCase();
+        const level = getAdminLevel(hit);
+        if (!DISTRICT_ADDRESSTYPES.has(at) && !(level != null && level >= 5 && level <= 7)) {
+          return false;
+        }
+        const bbox = parseBoundingBox(hit);
+        return isWithinSearchLimit(bbox);
+      });
+      if (match) {
+        return {
+          bbox: parseBoundingBox(match),
+          label: match.name || match.display_name?.split(",")[0] || countyName,
+          placeType: match.addresstype || match.type || "county",
+        };
+      }
+    }
+
+    // 2) Reverse geocode at district zoom (8 ≈ county in most countries)
+    const lat = encodeURIComponent(item.lat);
+    const lon = encodeURIComponent(item.lon);
+    const reversed = await nominatimFetch(
+      `/reverse?lat=${lat}&lon=${lon}&zoom=8&format=json&addressdetails=1&extratags=1`
+    );
+    if (!reversed || reversed.error) return null;
+
+    const at = String(reversed.addresstype || "").toLowerCase();
+    const level = getAdminLevel(reversed);
+    const isDistrict =
+      DISTRICT_ADDRESSTYPES.has(at) || (level != null && level >= 5 && level <= 7);
+    if (!isDistrict) return null;
+
+    const bbox = parseBoundingBox(reversed);
+    if (!isWithinSearchLimit(bbox)) return null;
+
+    return {
+      bbox,
+      label: reversed.name || reversed.display_name?.split(",")[0] || "district",
+      placeType: reversed.addresstype || reversed.type || "county",
+    };
+  })();
+
+  cache.set(cacheKey, lookup);
+  return lookup;
+}
+
+function mapPlace(item, countryCode, district = null) {
   const lat = parseFloat(item.lat);
   const lon = parseFloat(item.lon);
   const rawBbox = parseBoundingBox(item);
   const placeType = item.addresstype || item.type || null;
   const prepared = prepareCityBbox(rawBbox, { lat, lon, placeType: item.type || placeType });
-  const bbox = prepared
+  let bbox = prepared
     ? {
         south: prepared.south,
         west: prepared.west,
@@ -187,8 +305,30 @@ function mapPlace(item, countryCode) {
         east: prepared.east,
       }
     : null;
+  let expandedFromPoint = Boolean(prepared?.expandedFromPoint);
+  let expandedToDistrict = false;
+  let districtLabel = null;
+
+  // Prefer parent district when it meaningfully covers more area than the city point/bbox
+  if (district?.bbox && bboxArea(district.bbox) > bboxArea(bbox) * 1.15) {
+    bbox = {
+      south: district.bbox.south,
+      west: district.bbox.west,
+      north: district.bbox.north,
+      east: district.bbox.east,
+    };
+    expandedFromPoint = false;
+    expandedToDistrict = true;
+    districtLabel = district.label || null;
+  }
+
   const area = bbox
-    ? { ...formatSearchArea(bbox), expandedFromPoint: Boolean(prepared?.expandedFromPoint) }
+    ? {
+        ...formatSearchArea(bbox),
+        expandedFromPoint,
+        expandedToDistrict,
+        districtLabel,
+      }
     : null;
 
   return {
@@ -199,7 +339,7 @@ function mapPlace(item, countryCode) {
     lon,
     bbox,
     searchArea: area,
-    placeType,
+    placeType: expandedToDistrict ? district?.placeType || placeType : placeType,
     osmType: item.osm_type || null,
     osmId: item.osm_id || null,
     city:
@@ -213,6 +353,8 @@ function mapPlace(item, countryCode) {
     region: item.address?.state || item.address?.region || null,
     country: item.address?.country || null,
     countryCode: item.address?.country_code?.toUpperCase() || countryCode?.toUpperCase() || null,
+    expandedToDistrict,
+    districtLabel,
   };
 }
 
@@ -228,26 +370,72 @@ async function fetchNominatimResults(query, countryCode, limit) {
   return dedupePlaces(Array.isArray(data) ? data : []);
 }
 
-export async function searchPlaces(query, countryCode, limit = 8) {
-  const data = await fetchNominatimResults(query, countryCode, limit);
-
-  const places = data
+async function mapPlacesWithDistricts(items, countryCode, limit) {
+  const ranked = items
     .filter(isUsefulPlace)
     .sort((a, b) => placeRank(b) - placeRank(a))
-    .slice(0, limit)
-    .map((item) => mapPlace(item, countryCode));
+    .slice(0, limit);
 
+  const cache = new Map();
+  const places = [];
+
+  for (const item of ranked) {
+    let district = null;
+    try {
+      district = await resolveDistrictBoundary(item, cache);
+    } catch (err) {
+      console.warn("District resolve failed:", err.message);
+    }
+    places.push(mapPlace(item, countryCode, district));
+  }
+
+  return places;
+}
+
+export async function searchPlaces(query, countryCode, limit = 8) {
+  const data = await fetchNominatimResults(query, countryCode, limit);
+  const places = await mapPlacesWithDistricts(data, countryCode, limit);
   if (places.length > 0) return places;
 
   // Retry without country filter when the selected country hides valid matches
   if (countryCode) {
     const broader = await fetchNominatimResults(query, "", limit);
-    return broader
-      .filter(isUsefulPlace)
-      .sort((a, b) => placeRank(b) - placeRank(a))
-      .slice(0, limit)
-      .map((item) => mapPlace(item, countryCode));
+    return mapPlacesWithDistricts(broader, countryCode, limit);
   }
 
   return places;
+}
+
+/** Expand a chosen city lat/lon to its parent district bbox (used at job create as a safety net). */
+export async function expandPlaceToDistrictBbox({ lat, lon, bbox, placeType }) {
+  if (lat == null || lon == null) return { bbox, expandedToDistrict: false };
+
+  const type = String(placeType || "").toLowerCase();
+  if (DISTRICT_ADDRESSTYPES.has(type) || type === "state" || type === "region") {
+    return { bbox, expandedToDistrict: false };
+  }
+
+  const cache = new Map();
+  const district = await resolveDistrictBoundary(
+    {
+      lat,
+      lon,
+      type: placeType || "city",
+      addresstype: placeType || "city",
+      address: {},
+    },
+    cache
+  );
+
+  if (!district?.bbox) return { bbox, expandedToDistrict: false };
+  if (!(bboxArea(district.bbox) > bboxArea(bbox) * 1.15)) {
+    return { bbox, expandedToDistrict: false };
+  }
+
+  return {
+    bbox: district.bbox,
+    expandedToDistrict: true,
+    districtLabel: district.label || null,
+    placeType: district.placeType || "county",
+  };
 }

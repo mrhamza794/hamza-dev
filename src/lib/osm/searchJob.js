@@ -2,13 +2,14 @@ import connectDB from "@/lib/mongodb";
 import mongoose from "mongoose";
 import OsmSearchJob from "@/lib/models/OsmSearchJob";
 import OsmSearchResult from "@/lib/models/OsmSearchResult";
-import { getBusinessTypeById, getFilterSetsForSearch } from "@/lib/osm/businessTypes";
+import { EMAIL_SCAN_KEY, getBusinessTypeById, getFilterSetsForSearch } from "@/lib/osm/businessTypes";
 import {
   formatSearchArea,
   getBboxTiles,
   prepareCityBbox,
   validateSearchBbox,
 } from "@/lib/osm/bbox";
+import { expandPlaceToDistrictBbox } from "@/lib/osm/nominatim";
 import { queryTileFilterSets } from "@/lib/osm/overpass";
 import { normalizeOsmElement, filterPois } from "@/lib/osm/normalizePoi";
 
@@ -94,13 +95,36 @@ export async function createSearchJob(payload) {
     lon: payload.lon,
     placeType: payload.placeType,
   });
-  const searchBbox = validateSearchBbox(prepared);
-  const tiles = getBboxTiles(searchBbox);
+
+  // Prefer parent district/county (e.g. Multan city → Multan District) when it fits limits
+  let searchBbox = validateSearchBbox(prepared);
+  let expandedToDistrict = Boolean(payload.expandedToDistrict);
+  let districtLabel = payload.districtLabel || null;
+  try {
+    const expanded = await expandPlaceToDistrictBbox({
+      lat: payload.lat,
+      lon: payload.lon,
+      bbox: searchBbox,
+      placeType: payload.placeType,
+    });
+    if (expanded.expandedToDistrict && expanded.bbox) {
+      searchBbox = validateSearchBbox(expanded.bbox);
+      expandedToDistrict = true;
+      districtLabel = expanded.districtLabel || districtLabel;
+    }
+  } catch (err) {
+    console.warn("District expand skipped:", err.message);
+  }
+
   const filterSets = getFilterSetsForSearch(payload.businessTypeId);
+  // Full coverage for every mode — same tile grid as specific business types.
+  const tiles = getBboxTiles(searchBbox);
   const chunkSize = CHUNK_SIZE;
   const searchArea = {
     ...formatSearchArea(searchBbox),
-    expandedFromPoint: Boolean(prepared.expandedFromPoint),
+    expandedFromPoint: Boolean(prepared.expandedFromPoint) && !expandedToDistrict,
+    expandedToDistrict,
+    districtLabel,
   };
 
   const job = await OsmSearchJob.create({
@@ -141,7 +165,12 @@ export async function jobToClient(job) {
 
   const currentFilters = job.filterSets?.[job.filterIndex];
   const currentFilterLabel = Array.isArray(currentFilters)
-    ? currentFilters.map((f) => (f.value == null ? f.key : `${f.key}=${f.value}`)).join(", ")
+    ? currentFilters
+        .map((f) => {
+          if (f.key === "__email_scan__" || f.key?.startsWith("__")) return "email-tagged places";
+          return f.value == null ? f.key : `${f.key}=${f.value}`;
+        })
+        .join(", ")
     : null;
 
   return {
@@ -158,11 +187,45 @@ export async function jobToClient(job) {
     searchArea: job.searchArea,
     placeName: job.placeName,
     error: job.error,
+    lastError: job.lastError || null,
+    skippedChunks: job.skippedChunks || 0,
     tileIndex: job.tileIndex,
     tileCount: job.tiles?.length || 0,
     currentStep: job.completedSteps + 1,
     currentFilterLabel,
   };
+}
+
+const MAX_CHUNK_ATTEMPTS = 4;
+
+async function persistJobProgress(job, extra = {}) {
+  const updated = await OsmSearchJob.findOneAndUpdate(
+    { _id: job._id, status: { $ne: "cancelled" } },
+    {
+      $set: {
+        tileIndex: job.tileIndex,
+        filterIndex: job.filterIndex,
+        chunkAttempts: job.chunkAttempts || 0,
+        completedSteps: job.completedSteps,
+        rawCount: job.rawCount,
+        matchedCount: job.matchedCount,
+        skippedChunks: job.skippedChunks || 0,
+        lastError: job.lastError || null,
+        status: job.status,
+        error: job.error || null,
+        ...extra,
+      },
+    },
+    { returnDocument: "after", select: JOB_SELECT }
+  );
+
+  if (!updated) {
+    job.status = "cancelled";
+    return job;
+  }
+
+  Object.assign(job, updated.toObject());
+  return job;
 }
 
 async function processOneChunk(job) {
@@ -186,9 +249,12 @@ async function processOneChunk(job) {
   const tile = tiles[job.tileIndex];
   const chunk = filterSets.slice(job.filterIndex, job.filterIndex + chunkSize);
   const meta = buildMeta(job);
+  const isLastChunk =
+    job.tileIndex >= tiles.length - 1 &&
+    job.filterIndex + chunkSize >= filterSets.length;
 
   try {
-    const elements = await queryTileFilterSets(tile, chunk);
+    const elements = await queryTileFilterSets(tile, chunk, { requireEmail: true });
 
     const cancelledDuringQuery = await OsmSearchJob.findById(job._id).select("status").lean();
     if (!cancelledDuringQuery || cancelledDuringQuery.status === "cancelled") {
@@ -197,6 +263,8 @@ async function processOneChunk(job) {
     }
 
     job.rawCount += elements.length;
+    job.lastError = null;
+    job.chunkAttempts = 0;
 
     const pois = [];
     for (const el of elements) {
@@ -209,7 +277,38 @@ async function processOneChunk(job) {
     const inserted = await insertJobResults(job._id, pois);
     job.matchedCount = (job.matchedCount || 0) + inserted;
   } catch (err) {
-    console.warn("Job chunk skipped:", err.message);
+    job.chunkAttempts = (job.chunkAttempts || 0) + 1;
+    job.skippedChunks = (job.skippedChunks || 0) + 1;
+    job.lastError = err.message || "Overpass chunk failed";
+    console.warn(
+      `Job chunk attempt ${job.chunkAttempts}/${MAX_CHUNK_ATTEMPTS} failed:`,
+      err.message
+    );
+
+    const stillActive = await OsmSearchJob.findById(job._id).select("status").lean();
+    if (!stillActive || stillActive.status === "cancelled") {
+      job.status = "cancelled";
+      return job;
+    }
+
+    // Keep the same tile/filter and let the next tick retry.
+    if (job.chunkAttempts < MAX_CHUNK_ATTEMPTS) {
+      job.status = "running";
+      return persistJobProgress(job);
+    }
+
+    // Exhausted retries on this chunk.
+    if (isLastChunk && (job.matchedCount || 0) === 0 && (job.rawCount || 0) === 0) {
+      job.status = "failed";
+      job.error =
+        job.lastError ||
+        "OpenStreetMap Overpass failed for this area. Wait a minute and try again.";
+      return persistJobProgress(job);
+    }
+
+    // Multi-step job: skip this chunk and continue.
+    console.warn("Job chunk skipped after retries:", job.lastError);
+    job.chunkAttempts = 0;
   }
 
   const stillActive = await OsmSearchJob.findById(job._id).select("status").lean();
@@ -225,35 +324,22 @@ async function processOneChunk(job) {
   }
 
   job.completedSteps = Math.min(job.completedSteps + 1, job.totalSteps);
+  job.chunkAttempts = 0;
 
   if (job.tileIndex >= tiles.length) {
-    job.status = "complete";
+    if ((job.matchedCount || 0) === 0 && (job.skippedChunks || 0) > 0 && (job.rawCount || 0) === 0) {
+      job.status = "failed";
+      job.error =
+        job.lastError ||
+        "OpenStreetMap Overpass failed on every tile. Wait a minute and try again.";
+    } else {
+      job.status = "complete";
+    }
+  } else {
+    job.status = "running";
   }
 
-  // Atomic write that won't revive a cancelled job
-  const updated = await OsmSearchJob.findOneAndUpdate(
-    { _id: job._id, status: { $ne: "cancelled" } },
-    {
-      $set: {
-        tileIndex: job.tileIndex,
-        filterIndex: job.filterIndex,
-        completedSteps: job.completedSteps,
-        rawCount: job.rawCount,
-        matchedCount: job.matchedCount,
-        status: job.status === "complete" ? "complete" : "running",
-        error: job.error,
-      },
-    },
-    { new: true, select: JOB_SELECT }
-  );
-
-  if (!updated) {
-    job.status = "cancelled";
-    return job;
-  }
-
-  Object.assign(job, updated.toObject());
-  return job;
+  return persistJobProgress(job);
 }
 
 export async function tickSearchJob(jobId) {
@@ -306,7 +392,7 @@ export async function cancelSearchJob(jobId) {
   const job = await OsmSearchJob.findByIdAndUpdate(
     jobId,
     { $set: { status: "cancelled" } },
-    { new: true }
+    { returnDocument: "after" }
   ).select(JOB_SELECT);
   if (!job) throw new Error("Search job not found");
   return job;

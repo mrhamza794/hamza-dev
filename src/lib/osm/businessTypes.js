@@ -1,24 +1,15 @@
 /** OSM tag filters for Overpass — value null = any value for that key */
 export const ALL_TYPES_ID = "all";
 
-/** One query per key — catches every tagged business on OSM */
-export const ALL_MODE_CATCHALLS = [
-  { key: "craft", value: null },
-  { key: "shop", value: null },
-  { key: "office", value: null },
-  { key: "amenity", value: null },
-  { key: "service", value: null },
-  { key: "healthcare", value: null },
-  { key: "tourism", value: null },
-  { key: "leisure", value: null },
-  { key: "industrial", value: null },
-  { key: "company", value: null },
-  { key: "landuse", value: "commercial" },
-  { key: "landuse", value: "retail" },
-  { key: "building", value: "commercial" },
-  { key: "building", value: "retail" },
-  { key: "building", value: "office" },
-];
+/** Special Overpass filter: any POI that already has email / contact:email */
+export const EMAIL_SCAN_KEY = "__email_scan__";
+
+/**
+ * Full-city "all businesses" uses one email-presence scan per tile.
+ * Wildcard shop/amenity queries routinely time out on public Overpass;
+ * email-tagged POIs are sparse and return usable leads.
+ */
+export const ALL_MODE_CATCHALLS = [{ key: EMAIL_SCAN_KEY, value: null }];
 
 function tag(key, value) {
   return [{ key, value }];

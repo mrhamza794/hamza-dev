@@ -292,16 +292,22 @@ export default function LeadsPage() {
 
       if (job.status === "failed") {
         clearPersistedJob();
-        throw new Error(job.error || "Search failed");
+        throw new Error(
+          job.error ||
+            job.lastError ||
+            "OpenStreetMap Overpass failed. Wait a minute and try the search again."
+        );
       }
 
       if (job.status === "complete") {
         clearPersistedJob();
         if (job.filteredCount === 0) {
           setSearchError(
-            job.rawCount > 0
-              ? "Search found businesses in this area but none have an email on OpenStreetMap."
-              : "Search finished with no businesses in this area. Try a different city or business type."
+            job.skippedChunks > 0 && job.rawCount === 0
+              ? "OpenStreetMap Overpass was unavailable for this area. Wait a minute and try again."
+              : job.rawCount > 0
+                ? "Search found businesses in this area but none have an email on OpenStreetMap."
+                : "Search finished with no email-tagged businesses in this area on OpenStreetMap. Try another city or a specific business type."
           );
         }
         setSearchPage(1);
@@ -421,6 +427,11 @@ export default function LeadsPage() {
           countryCode: selectedPlace.countryCode || countryCode,
           region: selectedPlace.region,
           city: selectedPlace.city,
+          expandedToDistrict: Boolean(
+            selectedPlace.expandedToDistrict || selectedPlace.searchArea?.expandedToDistrict
+          ),
+          districtLabel:
+            selectedPlace.districtLabel || selectedPlace.searchArea?.districtLabel || null,
         }),
       });
       const createData = await readApiJson(createRes);
@@ -959,8 +970,8 @@ export default function LeadsPage() {
             <div className="relative">
               <label className="mb-2 block text-sm font-medium">City or town</label>
               <p className="mb-2 text-xs admin-text-muted">
-                Choose the city to scan. All businesses, hospitals, shops, and offices in that area are
-                included — results only show places that have an email on OpenStreetMap.
+                Choose a city to scan. The search expands to that city’s district/county when
+                OpenStreetMap has one — results only include places with an email on OSM.
               </p>
               <input
                 type="text"
@@ -977,7 +988,19 @@ export default function LeadsPage() {
                   {selectedPlace.shortLabel || selectedPlace.displayName} — scan area ~{selectedPlace.searchArea.kmLat}×{selectedPlace.searchArea.kmLon} km
                   {selectedPlace.searchArea.tileCount > 1 &&
                     ` · ${selectedPlace.searchArea.tileCount} tiles`}
-                  {selectedPlace.searchArea.expandedFromPoint && " · expanded from city center"}
+                  {(selectedPlace.expandedToDistrict ||
+                    selectedPlace.searchArea.expandedToDistrict) &&
+                    ` · district${
+                      selectedPlace.districtLabel || selectedPlace.searchArea.districtLabel
+                        ? ` (${selectedPlace.districtLabel || selectedPlace.searchArea.districtLabel})`
+                        : ""
+                    }`}
+                  {selectedPlace.searchArea.expandedFromPoint &&
+                    !(
+                      selectedPlace.expandedToDistrict ||
+                      selectedPlace.searchArea.expandedToDistrict
+                    ) &&
+                    " · expanded from city center"}
                 </p>
               )}
               {placeSuggestions.length === 0 && cityQuery.length >= 2 && !selectedPlace && (
@@ -1020,7 +1043,7 @@ export default function LeadsPage() {
               className="flex items-center gap-2 rounded-xl bg-linear-to-r from-purple-600 to-blue-600 px-6 py-3 font-semibold text-white shadow-lg shadow-purple-500/30 disabled:opacity-50"
             >
               {searchLoading ? <Loader2 size={18} className="animate-spin" /> : <Search size={18} />}
-              {searchLoading ? "Searching city…" : "Search full city"}
+              {searchLoading ? "Searching…" : "Search area"}
             </button>
             {resumableJobId && !searchLoading && (
               <button
@@ -1052,6 +1075,9 @@ export default function LeadsPage() {
                   {searchProgress.tileCount || 0} · step {searchProgress.completedSteps || 0}/
                   {searchProgress.totalSteps || 0} ·{" "}
                   {Math.max(allResults.length, searchProgress.filteredCount || 0)} leads
+                  {searchProgress.skippedChunks > 0
+                    ? ` · ${searchProgress.skippedChunks} Overpass skip${searchProgress.skippedChunks === 1 ? "" : "s"}`
+                    : ""}
                   {searchLoading ? ` · ${searchElapsedSec}s` : ""}
                 </span>
                 <span className="font-medium text-purple-600 dark:text-purple-400">
@@ -1076,11 +1102,16 @@ export default function LeadsPage() {
                 {resumableJobId && !searchLoading
                   ? "Connection dropped or the tab was closed. Click Resume to continue from this progress."
                   : searchProgress.completedSteps === 0
-                    ? "Contacting OpenStreetMap… the first tile/filter can take 15–30s. Progress updates after each step."
+                    ? "Contacting OpenStreetMap… the first tile can take 30–60s on public servers. Progress updates after each step."
                     : searchProgress.currentFilterLabel
                       ? `Querying “${searchProgress.currentFilterLabel}”. Full-city scans often stay near 0% and 0 leads for a while — that is normal.`
                       : "Querying OpenStreetMap tile-by-tile. Early steps often find 0 emails; leads usually appear later."}
               </p>
+              {searchProgress.lastError && searchProgress.skippedChunks > 0 && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  Overpass skipped a tile ({searchProgress.lastError}). Continuing with the next tile…
+                </p>
+              )}
             </div>
           )}
 

@@ -8,6 +8,15 @@ import {
 } from "@/lib/osm/searchJob";
 import { readJsonBody, sendJson, methodNotAllowed } from "@/lib/pagesApi";
 
+// Overpass tile ticks often need 30–75s on public mirrors
+export const config = {
+  api: {
+    externalResolver: true,
+    responseLimit: false,
+  },
+  maxDuration: 300,
+};
+
 /**
  * Job routes live on this static path (not /jobs/[id]) because Next 16 Turbopack
  * currently 404s the dynamic pages API segment and returns HTML instead of JSON.
@@ -66,6 +75,8 @@ export default async function handler(req, res) {
       countryCode = "",
       region = "",
       city = "",
+      expandedToDistrict = false,
+      districtLabel = null,
     } = body;
 
     if (!bbox?.south || !bbox?.north || !bbox?.west || !bbox?.east) {
@@ -90,6 +101,8 @@ export default async function handler(req, res) {
       countryCode,
       region,
       city,
+      expandedToDistrict,
+      districtLabel,
     });
 
     return sendJson(res, 201, {
