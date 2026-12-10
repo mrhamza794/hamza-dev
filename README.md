@@ -1,177 +1,226 @@
-# hamza-dev
+<div align="center">
 
-Full-stack developer portfolio built with **Next.js 16** and **React 19**. It combines a glassmorphism UI, dark/light themes, scroll-driven motion, a Three.js background scene, visitor analytics, a contact pipeline, a bug-squashing mini-game, and an admin panel (Google OAuth + OSM lead search).
+# ✨ hamza-dev ✨
 
----
+### A portfolio that refuses to be boring
 
-## Features
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![Tailwind](https://img.shields.io/badge/Tailwind-v4-38B2AC?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Three.js](https://img.shields.io/badge/Three.js-WebGL-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 
-### Public site
-- **Hero + sections** — About, Developer Stats, Skills, Bug Game, Quote, Projects, Contact, Footer
-- **Scroll-driven 3D background** — particle/energy scene (`HomeScrollScene`) with theme-aware glass overlays
-- **Theming** — `next-themes` with shared glass tokens in `globals.css`
-- **Motion** — Framer Motion + Lenis smooth scrolling; GSAP used where helpful
-- **Contact form** — stores submissions in MongoDB and emails you via Gmail
-- **Visitor tracking** — session + behavior analytics (when enabled in site settings)
-- **Bug Game** — interactive game with persisted high scores
-- **Maintenance mode** — can redirect the home page to `/maintenance`
-- **SEO** — meta tags, sitemap, robots
+<br />
 
-### Admin panel (`/admin`)
-- **Google sign-in** (NextAuth) limited to `ADMIN_GOOGLE_EMAIL`
-- **Dashboard** — contacts, visitors, game stats overview
-- **Contacts** — review/delete contact-form messages (themed delete modal, bulk/selected delete)
-- **OSM Leads** — city search via Nominatim/Overpass, save leads, email templates, CSV export, **resume interrupted searches**
-- **Visitors** — tracking data table
-- **Game** — manage scores
-- **Settings** — site toggles, password change, visitor wipe
+<img src="public/assets/logo/logo-dark-transparent.png" alt="hamza-dev logo" width="120" />
+
+**Glass. Glow. Scroll magic. A tiny bug war.**  
+Built because plain “hello I’m a developer” pages put everyone to sleep — including me.
+
+<br />
+
+[![GitHub](https://img.shields.io/badge/⭐_Star_this_repo-hamza--dev-ff69b4?style=for-the-badge&logo=github)](https://github.com/mrhamza794/hamza-dev)
+[![Live](https://img.shields.io/badge/🌐_Open_the_site-Let's_go-7c3aed?style=for-the-badge)](https://github.com/mrhamza794/hamza-dev)
+
+</div>
 
 ---
 
-## Tech stack
+## 🎭 What even is this?
 
-| Area | Packages |
-|------|----------|
-| Framework | Next.js 16 (Pages Router + small App Router auth route), React 19 |
-| Styling | Tailwind CSS v4, PostCSS, `tw-animate-css` |
-| Motion | Framer Motion, Lenis, GSAP |
-| 3D | three, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing` |
-| Auth | next-auth (Google), JWT/cookies for legacy admin sessions |
-| Data | MongoDB + Mongoose |
-| Email | Nodemailer (Gmail app password) |
-| Admin charts | Recharts |
-| Icons | Lucide React, React Icons |
+A **full-stack personal playground** dressed up as a portfolio.
 
-`postinstall` runs `patch-package` (includes a Fiber patch for deprecated `THREE.Clock` usage).
+You get:
+- silky scroll
+- a living 3D backdrop
+- dark/light vibes
+- a contact form that actually emails someone
+- and a **bug-squashing mini-game** for when recruiters need a break from LinkedIn
+
+> If a portfolio had a personality… this one would own a neon jacket and make dad jokes about `useEffect`.
 
 ---
 
-## Project structure
+## 🌈 Feature buffet
 
+<table>
+<tr>
+<td width="50%">
+
+### 🚀 Front of house
+- Hero that actually *looks* like a brand
+- About / Skills / Projects / Quote / Contact
+- Glassmorphism that isn’t just “blur and pray”
+- Dark + light themes (`next-themes`)
+- Lenis smooth scroll + Framer Motion sparkle
+- SEO basics (meta, sitemap, robots)
+
+</td>
+<td width="50%">
+
+### 🕹️ Extra sauce
+- Scroll-driven **Three.js** energy scene
+- Contact form → MongoDB + Gmail
+- Visitor vibes / analytics (when enabled)
+- **Bug Game** with high scores (yes, really)
+- Maintenance mode for “brb deploying chaos”
+- Responsive enough for phone thumbs & desktop flex
+
+</td>
+</tr>
+</table>
+
+```text
+   ✨ scroll ✨
+      │
+      ▼
+ ┌─────────────┐
+ │  3D cosmos  │  ← particles go brrr
+ │  + glass UI │
+ └─────────────┘
+      │
+      ▼
+   🐛 squash bugs → flex on the leaderboard
 ```
+
+---
+
+## 🧰 Tech stack (the cool kids)
+
+| Flavor | Ingredients |
+|:------:|:------------|
+| 🏗️ Framework | **Next.js 16** · **React 19** |
+| 🎨 Style | **Tailwind CSS v4** · custom glass tokens |
+| 🕺 Motion | Framer Motion · Lenis · a sprinkle of GSAP |
+| 🌌 3D | three · `@react-three/fiber` · drei · postprocessing |
+| 🗄️ Data | MongoDB + Mongoose |
+| ✉️ Mail | Nodemailer (Gmail app password) |
+| 🎯 Icons | Lucide · React Icons |
+
+`postinstall` runs `patch-package` so Three/Fiber stay friends. Science.
+
+---
+
+## 🗺️ Map of the chaos
+
+```text
 src/
-├── app/
-│   └── api/auth/[...nextauth]/route.js   # NextAuth (App Router)
-├── pages/
-│   ├── _app.jsx / _document.jsx
-│   ├── index.jsx                          # Public home
-│   ├── maintenance.jsx
-│   ├── admin/                             # Dashboard, contacts, leads, visitors, game, settings
-│   └── api/                               # Contact, visitors, game, admin, OSM APIs
-├── components/                            # Public UI + admin/*
-├── hooks/                                 # Scroll, tracking, GSAP helpers
-├── contexts/                              # Site settings context
-├── lib/
-│   ├── models/                            # Contact, Visitor, GameScore, OsmLead, jobs…
-│   ├── osm/                               # Nominatim, Overpass, bbox, search jobs
-│   ├── auth.js / requireAdmin.js          # NextAuth + admin guards
-│   └── constants.js / site.js / mailer…   # Content + shared helpers
-└── styles/globals.css                     # Theme, glass system, utilities
+├── pages/          → home, maintenance, APIs
+├── components/     → all the pretty pieces
+├── hooks/          → scroll + tracking helpers
+├── contexts/       → site settings brain
+├── lib/            → content, models, mailer magic
+└── styles/         → globals.css (glass tokens live here 💎)
 ```
 
 ---
 
-## Getting started
+## 🚀 Get it running (under 2 minutes, probably)
 
-**Requirements:** Node.js 20+, npm, MongoDB (Atlas or local).
+**You need:** Node 20+, npm, and a MongoDB (Atlas is fine).
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/mrhamza794/hamza-dev.git
 cd hamza-dev
-cp .env.example .env   # or create .env from the template below
+cp .env.example .env   # or create .env from the block below
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).  
-`npm install` runs `patch-package` automatically via `postinstall`.
+Open **[http://localhost:3000](http://localhost:3000)** and admire your new shiny tab.
 
-### Scripts
-
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Development server (Turbopack) |
-| `npm run build` | Production build |
-| `npm start` | Serve production build |
+| Command | What it does |
+|---------|----------------|
+| `npm run dev` | Dev server with Turbopack turbo powers |
+| `npm run build` | Production build (flex check) |
+| `npm start` | Serve the built app |
 
 ---
 
-## Environment variables
+## 🔐 Env vars (keep secrets secret)
 
-Create a `.env` (or `.env.local`) in the project root. **Do not commit secrets.**
+Create a `.env` in the project root. **Don’t commit it.** Future you will thank past you.
 
 ```env
 # Site
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
-NEXT_PUBLIC_ADMIN_PATH=/admin
 
 # MongoDB
 MONGO_URI=mongodb+srv://USER:PASS@HOST/?appName=Database
-# Optional fallbacks if SRV DNS fails:
-# MONGO_URI_DIRECT=mongodb://...
-# MONGO_DNS_SERVERS=8.8.8.8,1.1.1.1
 
-# Auth / sessions
-JWT_SECRET=long-random-string
-NEXTAUTH_URL=http://localhost:3000
-NEXTAUTH_SECRET=long-random-string
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-ADMIN_GOOGLE_EMAIL=you@gmail.com
+# Sessions / tokens
+JWT_SECRET=make-this-long-and-spicy
 
-# Optional password bootstrap for legacy admin credentials
-# ADMIN_EMAIL=you@gmail.com
-# ADMIN_PASSWORD=temporary-password
-
-# Email (contact form + admin/lead mail)
+# Contact form email
 GMAIL_USER=you@gmail.com
 GMAIL_APP_PASSWORD=your-app-password
 CONTACT_TO_EMAIL=you@gmail.com
-# LEAD_EMAIL_SENDER_NAME=Hamza Choudhary
 ```
 
-### Google OAuth (admin login)
+<details>
+<summary>💡 <b>Gmail tip</b> (click me)</summary>
 
-In [Google Cloud Console](https://console.cloud.google.com/) → Credentials → OAuth 2.0 Client:
+<br/>
 
-| Setting | Local example |
-|---------|----------------|
-| Authorized JavaScript origins | `http://localhost:3000` |
-| Authorized redirect URIs | `http://localhost:3000/api/auth/callback/google` |
+Use a Google **App Password**, not your real login password.  
+Otherwise Gmail will ghost your contact form harder than a bad first date.
 
-Production: use your live origin and  
-`https://YOUR_DOMAIN/api/auth/callback/google`.  
-`NEXTAUTH_URL` must match that domain.
-
-Only `ADMIN_GOOGLE_EMAIL` can sign in with Google.
+</details>
 
 ---
 
-## Customization
+## 🎨 Make it yours
 
-1. **Copy / branding** — `src/lib/constants.js` (name, bio, socials, quote, etc.)
-2. **Projects** — `src/components/Projects.jsx`
-3. **Skills** — `src/components/Skills.jsx`
-4. **SEO / site meta** — `src/lib/site.js` and `_app.jsx`
-5. **Glass / theme** — `src/styles/globals.css` (`--glass-*` tokens)
-6. **Site toggles** — Admin → Settings (analytics, contacts, maintenance)
+| Want to change… | Go poke… |
+|-----------------|----------|
+| Name, bio, socials, quote | `src/lib/constants.js` |
+| Projects showcase | `src/components/Projects.jsx` |
+| Skills grid | `src/components/Skills.jsx` |
+| SEO / site meta | `src/lib/site.js` |
+| Glass colors & vibes | `src/styles/globals.css` |
+
+Fork it. Remix it. Add more neon. I won’t stop you.
 
 ---
 
-## Deployment
+## ☁️ Ship it
 
-Deploy on **Vercel**, **Netlify**, or any Node host that supports Next.js:
+Works great on **Vercel**, **Netlify**, or any Node host that speaks Next.js:
 
 ```bash
 npm run build
 npm start
 ```
 
-Set all production env vars on the host (especially `MONGO_URI`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, Google OAuth client, and Gmail).  
-Add the production redirect URI in Google Cloud Console.
+Remember to set the same env vars in production. Missing `MONGO_URI` = sad empty database noises.
 
 ---
 
-## License
+## 🤝 Vibes & contributing
 
-This repository is marked **private** in `package.json`. If you open-source it, add a `LICENSE` file and update this section.
+Found a bug? Squash it in the mini-game **and** open an issue. Dual XP.
+
+1. Fork [hamza-dev](https://github.com/mrhamza794/hamza-dev)
+2. Branch like a legend (`git checkout -b feature/more-sparkles`)
+3. PR with a message that makes me smile
+
+---
+
+## 📜 License
+
+Marked **private** in `package.json` for now.  
+If it goes public, we’ll drop a proper `LICENSE` file and throw a tiny party 🎉
+
+---
+
+<div align="center">
+
+### Built with caffeine, curiosity, and questionable CSS choices
+
+**[⭐ Star on GitHub](https://github.com/mrhamza794/hamza-dev)** · **[🐛 Report a bug](https://github.com/mrhamza794/hamza-dev/issues)** · **[💬 Say hi](https://github.com/mrhamza794/hamza-dev/discussions)**
+
+<br />
+
+`console.log("thanks for scrolling this far 💜")`
+
+</div>
