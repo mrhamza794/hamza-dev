@@ -137,24 +137,7 @@ Open **[http://localhost:3000](http://localhost:3000)** and admire your new shin
 
 ---
 
-## 🔐 Env vars (keep secrets secret)
 
-Create a `.env` in the project root. **Don’t commit it.** Future you will thank past you.
-
-```env
-# Site
-NEXT_PUBLIC_SITE_URL=http://localhost:3000
-
-# MongoDB
-MONGO_URI=mongodb+srv://USER:PASS@HOST/?appName=Database
-
-# Sessions / tokens
-JWT_SECRET=make-this-long-and-spicy
-
-# Contact form email
-GMAIL_USER=you@gmail.com
-GMAIL_APP_PASSWORD=your-app-password
-CONTACT_TO_EMAIL=you@gmail.com
 ```
 
 <details>
@@ -192,7 +175,6 @@ npm run build
 npm start
 ```
 
-Remember to set the same env vars in production. Missing `MONGO_URI` = sad empty database noises.
 
 ---
 
@@ -217,7 +199,7 @@ If it goes public, we’ll drop a proper `LICENSE` file and throw a tiny party �
 
 ### Built with caffeine, curiosity, and questionable CSS choices
 
-**[⭐ Star on GitHub](https://github.com/mrhamza794/hamza-dev)** · **[🐛 Report a bug](https://github.com/mrhamza794/hamza-dev/issues)** · **[💬 Say hi](https://github.com/mrhamza794/hamza-dev/discussions)**
+**[⭐ Star on GitHub](https://github.com/mrhamza794/hamza-dev)** · **[🐛 Report a bug](https://github.com/mrhamza794/hamza-dev/issues)** · **[💬 Say hi](https://hamzach-dev.netlify.app/)**
 
 <br />
 

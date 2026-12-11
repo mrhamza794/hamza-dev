@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import { personalizeEmailText } from "@/lib/leadEmailTemplates";
+import { personalizeEmailText, PORTFOLIO_URL } from "@/lib/leadEmailTemplates";
 
 function escapeHtml(s) {
   return String(s)
@@ -9,9 +9,34 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
+function portfolioButtonHtml() {
+  const href = escapeHtml(PORTFOLIO_URL);
+  return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:22px 0;">
+  <tr>
+    <td>
+      <a href="${href}" target="_blank" rel="noopener noreferrer"
+         style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:600;letter-spacing:0.01em;color:#ffffff;text-decoration:none;border-radius:10px;background:linear-gradient(135deg,#7c3aed 0%,#2563eb 100%);">
+        View My Portfolio
+      </a>
+    </td>
+  </tr>
+</table>
+<p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#94a3b8;">
+  Or open: <a href="${href}" style="color:#6366f1;text-decoration:underline;">${href}</a>
+</p>`;
+}
+
+/** Turn portfolio URL into a CTA button in HTML; keep URL as plain text fallback elsewhere. */
+function messageToHtml(message) {
+  const token = "__PORTFOLIO_CTA__";
+  const withToken = String(message).split(PORTFOLIO_URL).join(token);
+  const escaped = escapeHtml(withToken).replace(/\n/g, "<br/>");
+  return escaped.split(token).join(portfolioButtonHtml());
+}
+
 function buildOutreachHtml({ companyName, message, senderName }) {
   const safeCompany = escapeHtml(companyName);
-  const safeMessage = escapeHtml(personalizeEmailText(message, companyName)).replace(/\n/g, "<br/>");
+  const safeMessage = messageToHtml(personalizeEmailText(message, companyName));
   const safeSender = escapeHtml(senderName);
 
   return `<!doctype html>

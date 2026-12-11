@@ -175,7 +175,7 @@ const Hero3D = () => {
   }, []);
 
   const stats = [
-    { label: "Years Experience", value: "3+", icon: <Briefcase size={16} /> },
+    { label: "Years Experience", value: "4+", icon: <Briefcase size={16} /> },
     { label: "Completed", value: "50+", icon: <Star size={16} /> },
     { label: "Technologies", value: "15+", icon: <Code size={16} /> },
   ];

@@ -32,7 +32,9 @@ I would be glad to prepare a tailored proposal for {{companyName}} — including
 
 If you are open to a short conversation this week, please reply to this email and we can discuss your goals and the best next step.
 
-You can view examples of my work on my portfolio: ${PORTFOLIO_URL}
+I'd love for you to see a few examples of my work:
+
+{{portfolioCta}}
 
 Thank you for your time.`,
   },
@@ -57,7 +59,9 @@ Whether you need a full redesign or targeted improvements to your current site, 
 
 If enhancing your website is a priority, I would welcome a brief call to understand your goals and recommend the most effective approach for {{companyName}}.
 
-You can review my recent projects and case studies on my portfolio: ${PORTFOLIO_URL}
+I'd love for you to review a few recent projects and case studies:
+
+{{portfolioCta}}
 
 Thank you for considering this — I look forward to hearing from you.`,
   },
@@ -108,7 +112,8 @@ export function personalizeEmailText(text, companyName) {
   return String(text)
     .replace(/\{\{companyName\}\}/gi, name)
     .replace(/\{\{name\}\}/gi, name)
-    .replace(/\{\{portfolioUrl\}\}/gi, PORTFOLIO_URL);
+    .replace(/\{\{portfolioUrl\}\}/gi, PORTFOLIO_URL)
+    .replace(/\{\{portfolioCta\}\}/gi, PORTFOLIO_URL);
 }
 
 export function pickTemplateForLead(lead, templates) {

@@ -7,7 +7,7 @@ export const PERSONAL_INFO = {
   linkedin: "https://www.linkedin.com/in/hamza-choudhary-64387b1b1/",
   github: "https://github.com/mrhamza794",
   bio: "BSCS Graduate from UCP. Passionate Full Stack Developer with expertise in MERN Stack, RESTful APIs, and modern UI/UX.",
-  experience: "3+ years",
+  experience: "4+ years",
   role: "Full Stack Developer"
 }
 
