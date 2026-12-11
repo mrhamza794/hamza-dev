@@ -25,6 +25,8 @@ import {
 } from "@/lib/leadEmailTemplates";
 import SearchableSelect from "@/components/admin/SearchableSelect";
 import DeleteConfirmModal from "@/components/admin/DeleteConfirmModal";
+import WebsiteCell from "@/components/admin/WebsiteCell";
+import { queueWebsiteHealthChecks } from "@/lib/osm/websiteHealthClient";
 
 const TABS = ["Search", "Saved leads"];
 const EMAIL_BATCH_SIZE = 25;
@@ -153,12 +155,6 @@ export default function LeadsPage() {
   }, [searchLoading]);
 
   const leadKey = (lead) => `${lead.osmType}-${lead.osmId}`;
-
-  const websiteHref = (url) => {
-    const trimmed = url?.trim();
-    if (!trimmed) return null;
-    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  };
 
   // City autocomplete
   useEffect(() => {
@@ -542,6 +538,21 @@ export default function LeadsPage() {
     searchPage * PAGE_SIZE
   );
   const searchTotalPages = Math.ceil(allResults.length / PAGE_SIZE) || 1;
+
+  // Background health checks for websites visible on the current pages
+  useEffect(() => {
+    const urls = searchPageItems
+      .map((l) => l.website)
+      .filter((w) => typeof w === "string" && w.trim());
+    if (urls.length) queueWebsiteHealthChecks(urls);
+  }, [searchPage, allResults]);
+
+  useEffect(() => {
+    const urls = (savedData?.items || [])
+      .map((l) => l.website)
+      .filter((w) => typeof w === "string" && w.trim());
+    if (urls.length) queueWebsiteHealthChecks(urls);
+  }, [savedData?.items]);
 
   const fetchSaved = useCallback(async () => {
     setSavedLoading(true);
@@ -1222,7 +1233,13 @@ export default function LeadsPage() {
                         <td className="p-3 admin-text-muted">{lead.postalCode || "—"}</td>
                         <td className="p-3">{lead.phone || "—"}</td>
                         <td className="p-3 text-purple-600 dark:text-purple-400">{lead.email || "—"}</td>
-                        <td className="p-3 admin-text-muted">{lead.website || "—"}</td>
+                        <td className="p-3">
+                          <WebsiteCell
+                            website={lead.website}
+                            selected={selectedKeys.has(key)}
+                            onToggleSelect={() => toggleSelect(lead)}
+                          />
+                        </td>
                       </tr>
                     );})}
                   </tbody>
@@ -1581,20 +1598,12 @@ export default function LeadsPage() {
                       <td className="p-3 admin-text-muted">{lead.postalCode || "—"}</td>
                       <td className="p-3">{lead.phone || "—"}</td>
                       <td className="p-3 text-purple-600 dark:text-purple-400">{lead.email || "—"}</td>
-                      <td className="p-3 admin-text-muted text-xs max-w-45 truncate">
-                        {lead.website?.trim() ? (
-                          <a
-                            href={websiteHref(lead.website)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-purple-600 hover:underline dark:text-purple-400"
-                            title={lead.website}
-                          >
-                            {lead.website}
-                          </a>
-                        ) : (
-                          "—"
-                        )}
+                      <td className="p-3 text-xs max-w-45">
+                        <WebsiteCell
+                          website={lead.website}
+                          selected={savedSelectedIds.has(lead._id)}
+                          onToggleSelect={() => toggleSavedSelect(lead._id)}
+                        />
                       </td>
                       <td className="p-3">
                         <select
